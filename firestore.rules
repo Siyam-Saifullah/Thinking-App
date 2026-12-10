@@ -1,0 +1,179 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCoord(val) {
+      return val is number && val >= -50000 && val <= 50000;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidCanvas(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'description', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'description', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.description is string && data.description.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBranchCombination(data) {
+      return (data.branchType == 'root' && data.parentId == '' && data.quoteText == '')
+        || (data.branchType == 'followup' && isValidId(data.parentId) && data.quoteText == '')
+        || (data.branchType == 'excerpt' && isValidId(data.parentId) && data.quoteText.size() >= 1 && data.quoteText.size() <= 1200);
+    }
+
+    function isValidNode(data, canvasId) {
+      return data.keys().hasAll([
+          'ownerId', 'canvasId', 'parentId', 'branchType', 'quoteText',
+          'question', 'answer', 'x', 'y', 'collapsed', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'canvasId', 'parentId', 'branchType', 'quoteText',
+          'question', 'answer', 'x', 'y', 'collapsed', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.canvasId)
+        && data.canvasId == canvasId
+        && data.parentId is string && data.parentId.size() <= 128
+        && data.branchType is string && data.branchType in ['root', 'followup', 'excerpt']
+        && data.quoteText is string && data.quoteText.size() <= 1200
+        && isValidBranchCombination(data)
+        && data.question is string && data.question.size() >= 1 && data.question.size() <= 4000
+        && data.answer is string && data.answer.size() <= 25000
+        && isValidCoord(data.x)
+        && isValidCoord(data.y)
+        && data.collapsed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function ownsParentCanvas(canvasId) {
+      return exists(/databases/$(database)/documents/canvases/$(canvasId))
+        && get(/databases/$(database)/documents/canvases/$(canvasId)).data.ownerId == request.auth.uid;
+    }
+
+    function ownsParentCanvasAfter(canvasId) {
+      return existsAfter(/databases/$(database)/documents/canvases/$(canvasId))
+        && getAfter(/databases/$(database)/documents/canvases/$(canvasId)).data.ownerId == request.auth.uid;
+    }
+
+    // --- Collection: /canvases/{canvasId} ---
+    match /canvases/{canvasId} {
+      allow get: if isSignedIn()
+        && isValidId(canvasId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(canvasId)
+        && isValidCanvas(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(canvasId)
+        && isValidCanvas(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Rename / Describe Canvas
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'updatedAt'])
+          ||
+          // Action: Touch Updated Timestamp
+          incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(canvasId)
+        && existing().ownerId == request.auth.uid;
+
+      // --- Subcollection: /canvases/{canvasId}/nodes/{nodeId} ---
+      match /nodes/{nodeId} {
+        allow get: if isSignedIn()
+          && isValidId(canvasId)
+          && isValidId(nodeId)
+          && existing().ownerId == request.auth.uid
+          && ownsParentCanvas(canvasId);
+
+        allow list: if isSignedIn()
+          && isValidId(canvasId)
+          && existing().ownerId == request.auth.uid
+          && ownsParentCanvas(canvasId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(canvasId)
+          && isValidId(nodeId)
+          && isValidNode(incoming(), canvasId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownsParentCanvasAfter(canvasId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(canvasId)
+          && isValidId(nodeId)
+          && isValidNode(incoming(), canvasId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().canvasId == existing().canvasId
+          && incoming().parentId == existing().parentId
+          && incoming().branchType == existing().branchType
+          && incoming().quoteText == existing().quoteText
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && ownsParentCanvas(canvasId)
+          && (
+            // Action: Move Node Position
+            incoming().diff(existing()).affectedKeys().hasOnly(['x', 'y', 'updatedAt'])
+            ||
+            // Action: Toggle Collapsed State
+            incoming().diff(existing()).affectedKeys().hasOnly(['collapsed', 'updatedAt'])
+            ||
+            // Action: Update Answer / Regenerate Question-Answer
+            incoming().diff(existing()).affectedKeys().hasOnly(['question', 'answer', 'updatedAt'])
+            ||
+            // Action: Update Answer Only
+            incoming().diff(existing()).affectedKeys().hasOnly(['answer', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(canvasId)
+          && isValidId(nodeId)
+          && existing().ownerId == request.auth.uid
+          && ownsParentCanvas(canvasId);
+      }
+    }
+  }
+}

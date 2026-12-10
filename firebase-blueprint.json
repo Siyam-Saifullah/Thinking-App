@@ -1,0 +1,133 @@
+{
+  "entities": {
+    "ThinkingCanvas": {
+      "title": "ThinkingCanvas",
+      "description": "A spatial AI thinking canvas belonging to a signed-in user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns this canvas."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Human-readable title of the thinking canvas."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Optional short summary of the canvas topic."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the canvas was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the canvas was last updated."
+        }
+      },
+      "required": ["ownerId", "title", "description", "createdAt", "updatedAt"]
+    },
+    "ThoughtNode": {
+      "title": "ThoughtNode",
+      "description": "A single question-and-answer node inside a thinking canvas tree.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns this node."
+        },
+        "canvasId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID of the parent canvas document."
+        },
+        "parentId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Parent node ID, or empty string for root nodes."
+        },
+        "branchType": {
+          "type": "string",
+          "enum": ["root", "followup", "excerpt"],
+          "description": "How this node branched from its parent."
+        },
+        "quoteText": {
+          "type": "string",
+          "maxLength": 1200,
+          "description": "Exact highlighted word or sentence from the parent answer when branchType is excerpt."
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "User question for this thought node."
+        },
+        "answer": {
+          "type": "string",
+          "maxLength": 25000,
+          "description": "AI answer in Markdown format."
+        },
+        "x": {
+          "type": "number",
+          "description": "Horizontal canvas coordinate."
+        },
+        "y": {
+          "type": "number",
+          "description": "Vertical canvas coordinate."
+        },
+        "collapsed": {
+          "type": "boolean",
+          "description": "Whether the card answer body is collapsed on the canvas."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the node was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the node was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "canvasId",
+        "parentId",
+        "branchType",
+        "quoteText",
+        "question",
+        "answer",
+        "x",
+        "y",
+        "collapsed",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/canvases/{canvasId}": {
+      "schema": { "$ref": "#/entities/ThinkingCanvas" },
+      "description": "Top-level thinking canvases owned by individual users."
+    },
+    "/canvases/{canvasId}/nodes/{nodeId}": {
+      "schema": { "$ref": "#/entities/ThoughtNode" },
+      "description": "Thought nodes belonging to a specific thinking canvas."
+    }
+  }
+}

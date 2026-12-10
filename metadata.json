@@ -1,0 +1,6 @@
+{
+  "name": "Canopy",
+  "description": "A spatial AI thinking canvas where you can branch follow-up threads from full answers or any highlighted word or sentence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
